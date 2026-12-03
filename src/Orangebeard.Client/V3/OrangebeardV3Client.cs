@@ -24,9 +24,9 @@ namespace Orangebeard.Client.V3
         private readonly string _endpoint;
         private readonly string _projectName;
         private bool _connectionWithOrangebeardIsValid;
-        private readonly Guid _accessToken;
+        private readonly string _accessToken;
 
-        public OrangebeardV3Client(string endpoint, Guid accessToken, string projectName,
+        public OrangebeardV3Client(string endpoint, string accessToken, string projectName,
             bool connectionWithOrangebeardIsValid, string listenerPostfix = null)
         {
             _restClient = new HttpClient(new RetryHandler(new HttpClientHandler()))
@@ -61,7 +61,7 @@ namespace Orangebeard.Client.V3
 
             var request = new HttpRequestMessage(method, $"{_endpoint}/listener/v3/{_projectName}/{url}");
 
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken.ToString());
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             switch (content)

@@ -36,7 +36,7 @@
 - *orangebeard.testset* - The testset name to report
 - *orangebeard.description* - [Optional] The description for the test run
 - *orangebeard.attributes* - [Optional] Attributes to set to the test run
-- *orangebeard.accessToken* - Your API access token
+- *orangebeard.accessToken* - A personal access token with the `Listener` scope (`obp_...`). The listener token (UUID) is deprecated and stops working on 1 April 2027
 - *orangebeard.fileupload.patterns* - [Optional] A semicolon-separated list of regular expressions to match when
   deciding to upload file references from log entries as attachments
 - *orangebeard.finishtestruntimeout* - [Optional, default: 300] The max number of seconds to wait for all Orangebeard

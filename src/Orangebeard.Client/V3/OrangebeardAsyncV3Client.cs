@@ -23,18 +23,37 @@ namespace Orangebeard.Client.V3
 
         public OrangebeardAsyncV3Client(OrangebeardConfiguration config)
         {
-            _client = new OrangebeardV3Client(config.Endpoint, Guid.Parse(config.AccessToken), config.ProjectName,
+            _client = new OrangebeardV3Client(config.Endpoint, RequireToken(config.AccessToken), config.ProjectName,
                 true, config.ListenerIdentification);
             _tasks = new ConcurrentDictionary<Guid, TaskCompletionSource<object>>();
             _guidMap = new ConcurrentDictionary<Guid, Guid>();
         }
 
-        public OrangebeardAsyncV3Client(string endpoint, Guid accessToken, string projectName,
+        /// <param name="accessToken">A personal access token (obp_...) or a listener token.</param>
+        public OrangebeardAsyncV3Client(string endpoint, string accessToken, string projectName,
             bool connectionWithOrangebeardIsValid)
         {
-            _client = new OrangebeardV3Client(endpoint, accessToken, projectName, connectionWithOrangebeardIsValid);
+            _client = new OrangebeardV3Client(endpoint, RequireToken(accessToken), projectName,
+                connectionWithOrangebeardIsValid);
             _tasks = new ConcurrentDictionary<Guid, TaskCompletionSource<object>>();
             _guidMap = new ConcurrentDictionary<Guid, Guid>();
+        }
+
+        [Obsolete("Use the constructor taking the access token as a string.")]
+        public OrangebeardAsyncV3Client(string endpoint, Guid accessToken, string projectName,
+            bool connectionWithOrangebeardIsValid)
+            : this(endpoint, accessToken.ToString(), projectName, connectionWithOrangebeardIsValid)
+        {
+        }
+
+        private static string RequireToken(string accessToken)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                throw new ArgumentException("The Orangebeard access token is missing.", nameof(accessToken));
+            }
+
+            return accessToken.Trim();
         }
 
         private TaskCompletionSource<object> GetParentTask(Guid taskGuid)
