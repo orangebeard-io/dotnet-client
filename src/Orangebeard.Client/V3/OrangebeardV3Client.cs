@@ -25,6 +25,7 @@ namespace Orangebeard.Client.V3
         private readonly string _projectName;
         private bool _connectionWithOrangebeardIsValid;
         private readonly string _accessToken;
+        private volatile string _startFailureReason;
 
         public OrangebeardV3Client(string endpoint, string accessToken, string projectName,
             bool connectionWithOrangebeardIsValid, string listenerPostfix = null)
@@ -49,6 +50,10 @@ namespace Orangebeard.Client.V3
             _endpoint = endpoint;
             _projectName = projectName;
             _connectionWithOrangebeardIsValid = connectionWithOrangebeardIsValid;
+            if (!connectionWithOrangebeardIsValid)
+            {
+                _startFailureReason = "The Orangebeard configuration is incomplete";
+            }
         }
 
         private HttpRequestMessage CreateRequest(
@@ -101,14 +106,24 @@ namespace Orangebeard.Client.V3
                     var responseBody = await response.Content.ReadAsStringAsync();
                     return JsonConvert.DeserializeObject<Guid>(responseBody);
                 }
+
+                _startFailureReason = $"HTTP {(int)response.StatusCode}";
             }
             catch (Exception e)
             {
                 HandleException(e, "StartTestRun");
+                _startFailureReason = FailureReason(e);
                 _connectionWithOrangebeardIsValid = false;
             }
 
             return null;
+        }
+
+        /// <summary>The HTTP status when the exception carries one (the retry handler throws on non-success), else its class.</summary>
+        private static string FailureReason(Exception e)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(e.Message ?? "", @"\b([1-5]\d\d)\b");
+            return match.Success ? "HTTP " + match.Groups[1].Value : e.GetType().Name;
         }
 
         public async Task StartAnnouncedTestRun(Guid testRunUuid)
@@ -129,18 +144,65 @@ namespace Orangebeard.Client.V3
 
         public async Task FinishTestRun(Guid testRunUuid, FinishTestRun finishTestRun)
         {
-            if (_connectionWithOrangebeardIsValid)
+            await FinishTestRunWithResult(testRunUuid, finishTestRun);
+        }
+
+        /// <summary>
+        /// Finishes the run and reports what Orangebeard answered: whether the run is known, its id and a link.
+        /// Logs the outcome and, when ORANGEBEARD_RUN_INFO_FILE is set, appends a line to that file.
+        /// Never throws; the result is Unknown (and no line is written) when the finish was skipped or failed.
+        /// </summary>
+        public async Task<FinishTestRunResult> FinishTestRunWithResult(Guid testRunUuid, FinishTestRun finishTestRun)
+        {
+            if (!_connectionWithOrangebeardIsValid)
             {
-                try
-                {
-                    var request = CreateRequest(HttpMethod.Put, $"test-run/finish/{testRunUuid}", finishTestRun);
-                    await _restClient.SendAsync(request);
-                }
-                catch (Exception e)
-                {
-                    HandleException(e, "FinishTestRun");
-                }
+                return new FinishTestRunResult(testRunUuid, null, FinishTestRunStatus.Unknown, null);
             }
+
+            try
+            {
+                var request = CreateRequest(HttpMethod.Put, $"test-run/finish/{testRunUuid}", finishTestRun);
+                var response = await _restClient.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+                var result = FinishTestRunResult.FromResponse(testRunUuid, body, _endpoint, _projectName);
+                ReportFinishResult(result);
+                return result;
+            }
+            catch (Exception e)
+            {
+                HandleException(e, "FinishTestRun");
+                return new FinishTestRunResult(testRunUuid, null, FinishTestRunStatus.Unknown, null);
+            }
+        }
+
+        /// <summary>
+        /// Records that the run could not be started, so there was nothing to finish: logs a warning and, when
+        /// ORANGEBEARD_RUN_INFO_FILE is set, appends a NOT_STARTED line with the reason.
+        /// </summary>
+        public FinishTestRunResult RecordRunNotStarted()
+        {
+            var reason = _startFailureReason ?? "The run was not started";
+            var result = new FinishTestRunResult(null, null, FinishTestRunStatus.NotStarted, null);
+            Logger.Warn($"[ORANGEBEARD] The test run was not started, so it is not recorded ({reason})");
+            RunInfoFile.Append(result, _projectName, _endpoint.TrimEnd('/'), reason);
+            return result;
+        }
+
+        private void ReportFinishResult(FinishTestRunResult result)
+        {
+            if (result.IsRecorded)
+            {
+                Logger.Info(result.Url != null
+                    ? $"[ORANGEBEARD] Test run {result.TestRunId} recorded: {result.Url}"
+                    : $"[ORANGEBEARD] Test run {result.TestRunUUID} recorded ({result.StatusName()})");
+            }
+            else if (result.Status == FinishTestRunStatus.NotFound)
+            {
+                Logger.Warn(
+                    $"[ORANGEBEARD] Test run {result.TestRunUUID} is not known by Orangebeard; its results were not recorded");
+            }
+
+            RunInfoFile.Append(result, _projectName, _endpoint.TrimEnd('/'));
         }
 
         public async Task UpdateTestRun(Guid testRunUuid, UpdateTestRun updateTestRun)
