@@ -114,23 +114,48 @@ namespace Orangebeard.Client.V3
 
         public void FinishTestRun(Guid testRunUuid, FinishTestRun finishTestRun)
         {
+            FinishTestRunWithResult(testRunUuid, finishTestRun);
+        }
+
+        /// <summary>
+        /// Waits for pending calls, finishes the run and reports what Orangebeard answered. A run that was never
+        /// started is not finished: the result is NotStarted. See <see cref="OrangebeardV3Client.FinishTestRunWithResult"/>.
+        /// </summary>
+        public FinishTestRunResult FinishTestRunWithResult(Guid testRunUuid, FinishTestRun finishTestRun)
+        {
             var pendingTasks = _tasks.Values.Count(t => !t.Task.IsCompleted);
             Console.WriteLine("Waiting for {0}/{1} Orangebeard calls to finish...", pendingTasks, _tasks.Count);
 
             var timeoutInSeconds =
                 int.Parse(Environment.GetEnvironmentVariable("orangebeard.finishtestruntimeout") ?? "300");
-            
+
             var timeout = TimeSpan.FromSeconds(timeoutInSeconds);
-            var completed = Task.WhenAll(_tasks.Values.Select(task => task.Task).ToArray()).Wait(timeout);
-            
+            bool completed;
+            try
+            {
+                completed = Task.WhenAll(_tasks.Values.Select(task => task.Task).ToArray()).Wait(timeout);
+            }
+            catch (AggregateException)
+            {
+                completed = true; // a failed or cancelled call (for example the start) has settled
+            }
+
             if (!completed)
             {
                 Console.WriteLine("Timed out waiting for calls to finish after {1}s. {0} calls are still pending.",
                     _tasks.Values.Count(t => !t.Task.IsCompleted), timeoutInSeconds);
             }
-            
+
+            if (!_guidMap.TryGetValue(testRunUuid, out var realUuid))
+            {
+                return _client.RecordRunNotStarted();
+            }
+
             Console.WriteLine("Finishing run in Orangebeard!");
-            Task.Run(() => _client.FinishTestRun(_guidMap[testRunUuid], finishTestRun)).Wait(timeout);
+            var finish = Task.Run(() => _client.FinishTestRunWithResult(realUuid, finishTestRun));
+            return finish.Wait(timeout)
+                ? finish.Result
+                : new FinishTestRunResult(realUuid, null, FinishTestRunStatus.Unknown, null);
         }
 
         public List<Guid> StartSuite(StartSuite startSuite)

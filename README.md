@@ -41,3 +41,18 @@
   deciding to upload file references from log entries as attachments
 - *orangebeard.finishtestruntimeout* - [Optional, default: 300] The max number of seconds to wait for all Orangebeard
   calls to be processed. 
+### Finish result and run info file
+
+`FinishTestRun` logs `Orangebeard: test run <id> recorded: <url>` once Orangebeard has accepted the finish. To get the
+result in code, call `FinishTestRunWithResult`, which returns a `FinishTestRunResult` (`Status`, `TestRunId`, `Url`).
+Statuses: `Accepted`, `Queued`, `AlreadyFinished`, `NotFound`, plus the client-side `NotStarted` (the run could not be
+started) and `Unknown` (an unusable response). Parsing never throws.
+
+When the environment variable `ORANGEBEARD_RUN_INFO_FILE` is set, one JSON line is appended per run:
+
+```json
+{"testRunUUID":"...","testRunId":1234,"status":"ACCEPTED","url":"https://example.orangebeard.app/acme/p/my%20project/test-results/1234","project":"my project","endpoint":"https://example.orangebeard.app/acme"}
+```
+
+A run that could not be started is written as `NOT_STARTED` with `testRunUUID` null and a `reason`. Nothing is written
+when the variable is not set, or when the finish call itself fails.
