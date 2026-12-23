@@ -51,14 +51,14 @@ jobs:
           orangebeard_ref_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ORANGEBEARD_RUN_INFO_FILE: ${{ runner.temp }}/orangebeard-run-info.jsonl
 
-      # Shows the Orangebeard run in the job summary.
-      - name: Orangebeard summary
-        uses: orangebeard-io/pipeline-summary-action@v1
-        if: always()
+      # Not essential, so a problem here never fails the job
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         with:
-          token: ${{ secrets.ORANGEBEARD_TOKEN }}
-          run-info-file: ${{ runner.temp }}/orangebeard-run-info.jsonl
-          comment: 'false'
+          name: run-info
+          path: ${{ runner.temp }}/orangebeard-run-info.jsonl
+          if-no-files-found: ignore
 
       # Committed once the build and the tests succeed and before anything is released, so that a version is never used twice
       - name: Commit version bump
@@ -99,3 +99,23 @@ jobs:
 
       - name: Publish to NuGet
         run: dotnet nuget push src\Orangebeard.Client\bin\Release\*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
+
+  # Shows the Orangebeard run in the job summary.
+  # A separate job: the summary action does not work on Windows runners yet, and needs none of the permissions above.
+  summary:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true # there is no file when nothing was reported
+        with:
+          name: run-info
+          path: ${{ runner.temp }}
+
+      - uses: orangebeard-io/pipeline-summary-action@v1
+        with:
+          token: ${{ secrets.ORANGEBEARD_TOKEN }}
+          run-info-file: ${{ runner.temp }}/orangebeard-run-info.jsonl
+          comment: 'false'
