@@ -36,10 +36,17 @@ namespace Orangebeard.Client.V3
 
         public OrangebeardV3Client(string endpoint, string accessToken, string projectName,
             bool connectionWithOrangebeardIsValid, string listenerPostfix = null)
+            : this(endpoint, accessToken, projectName, connectionWithOrangebeardIsValid, listenerPostfix,
+                RetrySettings.Default)
         {
-            _restClient = new HttpClient(new RetryHandler(new HttpClientHandler()))
+        }
+
+        internal OrangebeardV3Client(string endpoint, string accessToken, string projectName,
+            bool connectionWithOrangebeardIsValid, string listenerPostfix, RetrySettings retrySettings)
+        {
+            _restClient = new HttpClient(new RetryHandler(new HttpClientHandler(), retrySettings))
             {
-                Timeout = TimeSpan.FromMinutes(5)
+                Timeout = Timeout.InfiniteTimeSpan // the handler limits the time of each attempt
             };
 
             var clientVersion = typeof(OrangebeardV3Client).Assembly
@@ -97,6 +104,8 @@ namespace Orangebeard.Client.V3
 
         private static void HandleException(Exception e, string failedMethod)
         {
+            if (e is ReportingStoppedException) return; // logged once, when it stopped
+
             Logger.Error(
                 $"[ORANGEBEARD] Connection failed for {failedMethod}.{Environment.NewLine}    {e.GetType().Name}:{e.Message}");
         }

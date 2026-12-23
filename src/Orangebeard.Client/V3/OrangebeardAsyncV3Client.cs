@@ -29,6 +29,13 @@ namespace Orangebeard.Client.V3
             _guidMap = new ConcurrentDictionary<Guid, Guid>();
         }
 
+        internal OrangebeardAsyncV3Client(OrangebeardV3Client client)
+        {
+            _client = client;
+            _tasks = new ConcurrentDictionary<Guid, TaskCompletionSource<object>>();
+            _guidMap = new ConcurrentDictionary<Guid, Guid>();
+        }
+
         /// <param name="accessToken">A personal access token (obp_...) or a listener token.</param>
         public OrangebeardAsyncV3Client(string endpoint, string accessToken, string projectName,
             bool connectionWithOrangebeardIsValid)
@@ -59,6 +66,30 @@ namespace Orangebeard.Client.V3
         private TaskCompletionSource<object> GetParentTask(Guid taskGuid)
         {
             return _tasks[taskGuid];
+        }
+
+        /// <summary>
+        /// Runs an action once the call that it depends on is done. When that call failed, or the action does not complete
+        /// the task, the task is cancelled: otherwise finishing the run would wait for it until the timeout.
+        /// </summary>
+        private static void After(TaskCompletionSource<object> parentTask, TaskCompletionSource<object> task,
+            Func<Task<object>, Task> action)
+        {
+            parentTask.Task.ContinueWith(async parent =>
+            {
+                try
+                {
+                    await action(parent);
+                }
+                catch (Exception)
+                {
+                    // the parent failed, or something that is needed is not known: the client logged the cause
+                }
+                finally
+                {
+                    task.TrySetCanceled();
+                }
+            });
         }
 
         public TestRunContext TestRunContext()
@@ -101,10 +132,10 @@ namespace Orangebeard.Client.V3
             var updateTestRunTask = new TaskCompletionSource<object>();
             _tasks.TryAdd(Guid.NewGuid(), updateTestRunTask);
             var parentTask = GetParentTask(testRunUuid);
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, updateTestRunTask, async parent =>
             {
                 testRunUuid = (Guid)parent.Result;
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     await _client.UpdateTestRun(testRunUuid, updateTestRun);
                     updateTestRunTask.SetResult(true);
@@ -188,7 +219,7 @@ namespace Orangebeard.Client.V3
                 ? GetParentTask(startSuite.ParentSuiteUUID.Value)
                 : GetParentTask(startSuite.TestRunUUID);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, startSuiteTask, async parent =>
             {
                 Guid testRunUuid;
                 Guid? parentSuiteUuid = null;
@@ -211,7 +242,7 @@ namespace Orangebeard.Client.V3
                     SuiteNames = startSuite.SuiteNames
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     var suites = await _client.StartSuite(realStartSuite);
                     var actualUuiDs = suites.Select(suite => suite.SuiteUUID).ToList();
@@ -232,7 +263,7 @@ namespace Orangebeard.Client.V3
 
             var parentTask = GetParentTask(startTest.SuiteUUID);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, startTestTask, async parent =>
             {
                 var parentUuids = (List<Guid>)parent.Result;
                 var parentSuiteUuid = parentUuids[parentUuids.Count -1];
@@ -247,7 +278,7 @@ namespace Orangebeard.Client.V3
                     StartTime = startTest.StartTime
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     var actualUuid = await _client.StartTest(realStartTest);
                     CompleteTask(startTestTask, temporaryUuid, actualUuid);
@@ -265,7 +296,7 @@ namespace Orangebeard.Client.V3
 
             var parentTask = GetParentTask(testUuid);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, finishTestTask, async parent =>
             {
                 var realFinishTest = new FinishTest()
                 {
@@ -274,7 +305,7 @@ namespace Orangebeard.Client.V3
                     EndTime = finishTest.EndTime
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     await _client.FinishTest((Guid)parent.Result, realFinishTest);
                     finishTestTask.SetResult(null);
@@ -294,7 +325,7 @@ namespace Orangebeard.Client.V3
                 ? GetParentTask(startStep.ParentStepUUID.Value)
                 : GetParentTask(startStep.TestUUID);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, startStepTask, async parent =>
             {
                 Guid testUuid;
                 Guid? parentStepUuid = null;
@@ -318,7 +349,7 @@ namespace Orangebeard.Client.V3
                     StartTime = startStep.StartTime
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     var actualUuid = await _client.StartStep(realStartStep);
                     CompleteTask(startStepTask, temporaryUuid, actualUuid);
@@ -337,7 +368,7 @@ namespace Orangebeard.Client.V3
 
             var parentTask = GetParentTask(stepUuid);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, finishStepTask, async parent =>
             {
                 var realFinishStep = new FinishStep()
                 {
@@ -346,7 +377,7 @@ namespace Orangebeard.Client.V3
                     EndTime = finishStep.EndTime
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     await _client.FinishStep((Guid)parent.Result, realFinishStep);
                     finishStepTask.SetResult(null);
@@ -362,7 +393,7 @@ namespace Orangebeard.Client.V3
 
             var parentTask = log.StepUUID != null ? GetParentTask(log.StepUUID.Value) : GetParentTask(log.TestUUID);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, logTask, async parent =>
             {
                 Guid testUuid;
                 Guid? stepUuid = null;
@@ -387,7 +418,7 @@ namespace Orangebeard.Client.V3
                     LogFormat = log.LogFormat
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     var actualUuid = await _client.Log(realLog);
                     CompleteTask(logTask, temporaryUuid, actualUuid);
@@ -412,7 +443,7 @@ namespace Orangebeard.Client.V3
 
             var parentTask = GetParentTask(meta.LogUUID);
 
-            parentTask.Task.ContinueWith(parent =>
+            After(parentTask, attachmentTask, async parent =>
             {
                 var realAttachment = new Attachment()
                 {
@@ -427,7 +458,7 @@ namespace Orangebeard.Client.V3
                     }
                 };
 
-                Task.Run(async () =>
+                await Task.Run(async () =>
                 {
                     var actualUuid = await _client.SendAttachment(realAttachment);
                     CompleteTask(attachmentTask, temporaryUuid, actualUuid);

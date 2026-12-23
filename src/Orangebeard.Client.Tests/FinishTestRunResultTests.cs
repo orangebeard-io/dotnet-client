@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Orangebeard.Client.V3;
+using Orangebeard.Client.V3.ClientUtils;
 using Orangebeard.Client.V3.Entity.TestRun;
 using Xunit;
 
@@ -193,8 +194,10 @@ namespace Orangebeard.Client.Tests
         [Fact]
         public void TheReasonOfAFailedStartIsTheHttpStatusNeverTheToken()
         {
-            _startStatus = 401; // the retry handler retries a failing start for about 30 seconds
-            var client = new OrangebeardAsyncV3Client(_url, Token, "my project", true);
+            _startStatus = 401;
+            var fastRetries = new RetrySettings(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(10));
+            var client = new OrangebeardAsyncV3Client(
+                new OrangebeardV3Client(_url, Token, "my project", true, null, fastRetries));
             var run = client.StartTestRun(new StartTestRun { TestSetName = "set" });
 
             var result = client.FinishTestRunWithResult(run, new FinishTestRun());
