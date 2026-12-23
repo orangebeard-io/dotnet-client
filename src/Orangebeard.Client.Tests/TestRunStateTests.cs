@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Orangebeard.Client.V3;
 using Orangebeard.Client.V3.Entity.TestRun;
@@ -25,6 +26,7 @@ namespace Orangebeard.Client.Tests
         private volatile int _status = 200;
         private volatile string _body = "";
         private volatile int _delay;
+        private volatile int _answered;
 
         public TestRunStateTests()
         {
@@ -59,6 +61,7 @@ namespace Orangebeard.Client.Tests
                     var body = Encoding.UTF8.GetBytes(isStart ? "\"" + Guid.NewGuid() + "\"" : _body);
                     context.Response.OutputStream.Write(body, 0, body.Length);
                     context.Response.Close();
+                    _answered++;
                 }
                 catch (Exception)
                 {
@@ -123,23 +126,34 @@ namespace Orangebeard.Client.Tests
         }
 
         [Fact]
-        public async Task TheLookupGivesUpAtTheDeadline()
+        public async Task ASlowAnswerIsGivenUpAtTheDeadline()
         {
             _body = "{\"state\":\"RUNNING\"}";
-            _delay = 3000;
-            await AssertGivesUp(Client(), NoDelay); // slow answer
+            _delay = 5000;
 
-            _delay = 0;
+            await AssertGivesUp(Client(), NoDelay);
+        }
+
+        [Fact]
+        public async Task WaitingToRetryIsGivenUpAtTheDeadline()
+        {
             _status = 500;
-            await AssertGivesUp(Client(), TimeSpan.FromSeconds(3)); // waiting to retry
-            await AssertGivesUp(Client("http://127.0.0.1:1"), NoDelay); // unreachable
+
+            await AssertGivesUp(Client(), TimeSpan.FromSeconds(5));
+            Assert.Equal(1, _answered);
+        }
+
+        [Fact]
+        public async Task AnUnreachableServerIsGivenUpAtTheDeadline()
+        {
+            await AssertGivesUp(Client("http://127.0.0.1:1"), NoDelay);
         }
 
         private static async Task AssertGivesUp(OrangebeardV3Client client, TimeSpan retryDelay)
         {
             var watch = Stopwatch.StartNew();
-            Assert.Null(await client.GetTestRunState(Run, TimeSpan.FromMilliseconds(200), retryDelay));
-            Assert.InRange(watch.ElapsedMilliseconds, 0, 2000);
+            Assert.Null(await client.GetTestRunState(Run, TimeSpan.FromSeconds(1), retryDelay));
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 3000);
         }
 
         [Fact]

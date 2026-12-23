@@ -24,7 +24,7 @@ namespace Orangebeard.Client.V3
         private static readonly ILogger Logger = LogManager.Instance.GetLogger<OrangebeardV3Client>();
 
         /// <summary>For the whole lookup, including retries: callers wait for the answer before they report.</summary>
-        private static readonly TimeSpan TestRunStateTimeout = TimeSpan.FromSeconds(10);
+        internal static readonly TimeSpan TestRunStateTimeout = TimeSpan.FromSeconds(10);
 
         private readonly HttpClient _restClient;
         private readonly HttpClient _restClientWithoutRetries;

@@ -6,11 +6,18 @@ permissions:
   contents: read
   pull-requests: write # Orangebeard pipeline summary comment
 
+# A newer commit replaces the run of an older one, so that an old run cannot overwrite the summary comment.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: windows-latest # as the release: the client also targets .NET Framework
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # the build does not need the token
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -34,7 +41,7 @@ jobs:
       # Shows the Orangebeard run in the job summary and in a comment on the pull request.
       - name: Orangebeard summary
         uses: orangebeard-io/pipeline-summary-action@v1
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           token: ${{ secrets.ORANGEBEARD_TOKEN }}
           run-info-file: ${{ runner.temp }}/orangebeard-run-info.jsonl

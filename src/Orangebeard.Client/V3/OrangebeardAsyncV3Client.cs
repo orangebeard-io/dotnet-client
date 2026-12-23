@@ -125,7 +125,14 @@ namespace Orangebeard.Client.V3
         /// <returns>null when there is no usable answer (older server, no access, unreachable, timeout).</returns>
         public TestRunState? GetTestRunState(Guid testRunUuid)
         {
-            return Task.Run(() => _client.GetTestRunState(testRunUuid)).GetAwaiter().GetResult();
+            return GetTestRunState(testRunUuid, OrangebeardV3Client.TestRunStateTimeout);
+        }
+
+        internal TestRunState? GetTestRunState(Guid testRunUuid, TimeSpan timeout)
+        {
+            var lookup = Task.Run(() => _client.GetTestRunState(testRunUuid, timeout, TimeSpan.FromSeconds(1)));
+            // The lookup has its own deadline, but that only starts once a thread of the pool is free
+            return lookup.Wait(timeout) ? lookup.Result : null;
         }
 
         /// <summary>
