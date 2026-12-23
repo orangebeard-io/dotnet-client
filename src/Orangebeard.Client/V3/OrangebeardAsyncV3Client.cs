@@ -118,6 +118,24 @@ namespace Orangebeard.Client.V3
         }
 
         /// <summary>
+        /// Asks whether a run that was started elsewhere is still open. Unlike the reporting calls this one waits for the
+        /// answer, at most 10 seconds. Never throws and never disables reporting.
+        /// </summary>
+        /// <param name="testRunUuid">The real UUID of the run, not a temporary one of this client.</param>
+        /// <returns>null when there is no usable answer (older server, no access, unreachable, timeout).</returns>
+        public TestRunState? GetTestRunState(Guid testRunUuid)
+        {
+            return GetTestRunState(testRunUuid, OrangebeardV3Client.TestRunStateTimeout);
+        }
+
+        internal TestRunState? GetTestRunState(Guid testRunUuid, TimeSpan timeout)
+        {
+            var lookup = Task.Run(() => _client.GetTestRunState(testRunUuid, timeout, TimeSpan.FromSeconds(1)));
+            // The lookup has its own deadline, but that only starts once a thread of the pool is free
+            return lookup.Wait(timeout) ? lookup.Result : null;
+        }
+
+        /// <summary>
         /// Waits for pending calls, finishes the run and reports what Orangebeard answered. A run that was never
         /// started is not finished: the result is NotStarted. See <see cref="OrangebeardV3Client.FinishTestRunWithResult"/>.
         /// </summary>

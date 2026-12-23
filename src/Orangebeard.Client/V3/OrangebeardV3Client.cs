@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Orangebeard.Client.V3.ClientUtils;
 using Orangebeard.Client.V3.Entity.Attachment;
 using Orangebeard.Client.V3.Entity.Log;
@@ -12,6 +13,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Orangebeard.Client.V3.ClientUtils.Logging;
 
@@ -20,7 +22,12 @@ namespace Orangebeard.Client.V3
     internal class OrangebeardV3Client
     {
         private static readonly ILogger Logger = LogManager.Instance.GetLogger<OrangebeardV3Client>();
+
+        /// <summary>For the whole lookup, including retries: callers wait for the answer before they report.</summary>
+        internal static readonly TimeSpan TestRunStateTimeout = TimeSpan.FromSeconds(10);
+
         private readonly HttpClient _restClient;
+        private readonly HttpClient _restClientWithoutRetries;
         private readonly string _endpoint;
         private readonly string _projectName;
         private bool _connectionWithOrangebeardIsValid;
@@ -45,6 +52,8 @@ namespace Orangebeard.Client.V3
                 : clientIdentification;
 
             _restClient.DefaultRequestHeaders.Add("User-Agent", userAgent);
+            _restClientWithoutRetries = new HttpClient();
+            _restClientWithoutRetries.DefaultRequestHeaders.Add("User-Agent", userAgent);
 
             _accessToken = accessToken;
             _endpoint = endpoint;
@@ -139,6 +148,69 @@ namespace Orangebeard.Client.V3
                 {
                     HandleException(e, "StartAnnounced");
                 }
+            }
+        }
+
+        /// <summary>
+        /// Asks whether a run is still open, for example before reporting to a run that another process started. Takes at
+        /// most 10 seconds, never throws and never disables reporting. The result is null when there is no usable answer
+        /// (older server, no access, unreachable, timeout).
+        /// </summary>
+        public Task<TestRunState?> GetTestRunState(Guid testRunUuid)
+        {
+            return GetTestRunState(testRunUuid, TestRunStateTimeout, TimeSpan.FromSeconds(1));
+        }
+
+        internal async Task<TestRunState?> GetTestRunState(Guid testRunUuid, TimeSpan timeout, TimeSpan retryDelay)
+        {
+            if (!_connectionWithOrangebeardIsValid) return null;
+
+            using (var deadline = new CancellationTokenSource(timeout))
+            {
+                try
+                {
+                    while (true)
+                    {
+                        try
+                        {
+                            using (var request = CreateRequest(HttpMethod.Get, $"test-run/state/{testRunUuid}"))
+                            using (var response = await _restClientWithoutRetries.SendAsync(request, deadline.Token).ConfigureAwait(false))
+                            {
+                                if (response.IsSuccessStatusCode)
+                                {
+                                    return ParseTestRunState(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                                }
+
+                                var status = (int)response.StatusCode;
+                                if (status < 500 && status != 408 && status != 429) return null;
+                            }
+                        }
+                        catch (HttpRequestException)
+                        {
+                            // connection problem: worth a retry
+                        }
+
+                        await Task.Delay(retryDelay, deadline.Token).ConfigureAwait(false);
+                        retryDelay = TimeSpan.FromTicks(retryDelay.Ticks * 2);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Logger.Verbose($"[ORANGEBEARD] Could not get the state of test run {testRunUuid}: {e.GetType().Name}");
+                    return null;
+                }
+            }
+        }
+
+        private static TestRunState? ParseTestRunState(string body)
+        {
+            switch (JObject.Parse(body)["state"]?.ToString())
+            {
+                case "RUNNING": return TestRunState.Running;
+                case "FINISHED": return TestRunState.Finished;
+                case "PROCESSED": return TestRunState.Processed;
+                case "UNKNOWN": return TestRunState.Unknown;
+                default: return null;
             }
         }
 

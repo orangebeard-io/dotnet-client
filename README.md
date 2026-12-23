@@ -41,6 +41,13 @@
   deciding to upload file references from log entries as attachments
 - *orangebeard.finishtestruntimeout* - [Optional, default: 300] The max number of seconds to wait for all Orangebeard
   calls to be processed. 
+
+### Checking a run before reporting to it
+
+`GetTestRunState(testRunUuid)` tells whether a run that was started elsewhere is still open: `Running`, `Finished`,
+`Processed` (finished in the last 24 hours and stored) or `Unknown`. It returns `null` when there is no usable answer, for
+example from an older Orangebeard installation. It waits at most 10 seconds and never throws.
+
 ### Finish result and run info file
 
 `FinishTestRun` logs `Orangebeard: test run <id> recorded: <url>` once Orangebeard has accepted the finish. To get the
