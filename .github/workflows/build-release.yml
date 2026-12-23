@@ -101,7 +101,7 @@ jobs:
         run: dotnet nuget push src\Orangebeard.Client\bin\Release\*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
 
   # Shows the Orangebeard run in the job summary.
-  # A separate job: the summary action does not work on Windows runners yet, and needs none of the permissions above.
+  # A separate job, because the summary needs none of the permissions above.
   summary:
     needs: build
     if: ${{ !cancelled() }}

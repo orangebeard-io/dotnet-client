@@ -47,7 +47,7 @@ jobs:
           if-no-files-found: ignore
 
   # Shows the Orangebeard run in the job summary and in a comment on the pull request.
-  # A separate job: the summary action does not work on Windows runners yet, and needs none of the permissions above.
+  # A separate job, so that only the summary can write to the pull request.
   summary:
     needs: test
     if: ${{ !cancelled() }}
